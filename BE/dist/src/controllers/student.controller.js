@@ -135,12 +135,17 @@ class StudentController {
             }
         });
     }
-    exprireOldStudent(req, res) {
+    updateStudentExpiry(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
             try {
-                const result = yield student_service_1.default.exprireOldStudent();
+                const { studentId } = req.params;
+                const { expiryDate } = req.body;
+                if (!expiryDate) {
+                    return (0, errorhandler_1.responseError)(res, "Vui lòng chọn ngày hết hạn", 400);
+                }
+                const result = yield student_service_1.default.updateStudentExpiry(studentId, expiryDate);
                 return res.status(200).json({
-                    message: "Success",
+                    message: "Cập nhật ngày hết hạn thành công",
                     data: result,
                 });
             }

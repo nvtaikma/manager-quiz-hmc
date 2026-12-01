@@ -22,16 +22,18 @@ export default async function ProductStudentsPage({
   const product = await fetchProduct();
   return (
     <Card className="w-full mx-auto">
-      <CardHeader>
-        <CardTitle className="text-3xl font-bold">
-          <div className="flex justify-between">
-            <div className="mr-2"> danh sách sinh viên</div>
+      <CardHeader className="p-4 sm:p-6">
+        <CardTitle className="text-xl sm:text-3xl font-bold space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="truncate">Danh sách sinh viên</div>
             <BackButton />
           </div>
-          <div>{product.name}</div>
+          <div className="text-base sm:text-xl font-semibold text-muted-foreground break-words">
+            {product.name}
+          </div>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="p-3 sm:p-6 pt-0 sm:pt-0">
         <StudentManager productId={resolvedParams.productId} />
       </CardContent>
     </Card>

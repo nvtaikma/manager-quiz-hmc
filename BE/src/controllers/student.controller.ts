@@ -133,12 +133,22 @@ class StudentController {
     }
   }
 
-  async exprireOldStudent(req: Request, res: Response) {
+  async updateStudentExpiry(req: Request, res: Response) {
     try {
-      const result = await studentService.exprireOldStudent();
+      const { studentId } = req.params;
+      const { expiryDate } = req.body as { expiryDate?: string };
+
+      if (!expiryDate) {
+        return responseError(res, "Vui lòng chọn ngày hết hạn", 400);
+      }
+
+      const result = await studentService.updateStudentExpiry(
+        studentId,
+        expiryDate
+      );
 
       return res.status(200).json({
-        message: "Success",
+        message: "Cập nhật ngày hết hạn thành công",
         data: result,
       });
     } catch (error: any) {

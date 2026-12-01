@@ -148,32 +148,7 @@ function StudentContent(): ReactNode {
               </TabsTrigger>
             ))}
           </TabsList>
-
-        <button
-          onClick={async () => {
-            if (!confirm("Bạn có chắc muốn quét tất cả học viên đã sử dụng khóa học quá 90 ngày và chuyển sang trạng thái Hết Hạn không?")) return;
-            try {
-               setLoading(true);
-               const res = await fetchApi(`/students/exprire`, { method: "PATCH" });
-               const data = await res.json();
-               if(res.ok) {
-                  alert(`✅ Quét thành công! Đã chuyển ${data.data.modifiedCount} học viên sang hết hạn.`);
-                  fetchStudents(activeTab, currentPage);
-               } else {
-                  alert("❌ Có lỗi xảy ra: " + data.message);
-               }
-            } catch(e) {
-               alert("❌ Có lỗi xảy ra khi kết nối server");
-            } finally {
-               setLoading(false);
-            }
-          }}
-          disabled={loading}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-xs sm:text-sm font-medium flex-shrink-0 disabled:opacity-50 w-full sm:w-auto text-center"
-        >
-          {loading ? "Đang xử lý..." : "🔍 Quét học viên hết hạn (>90 ngày)"}
-        </button>
-      </div>
+        </div>
 
       <div className="mt-6">
         {(

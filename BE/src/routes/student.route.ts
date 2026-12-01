@@ -67,6 +67,9 @@ router.patch(
   asyncHandler(studentController.updateStudentStatus)
 );
 
-// Thêm route mới để cập nhật trạng thái hết hạn của sinh viên
-router.patch("/exprire", asyncHandler(studentController.exprireOldStudent));
+// Cập nhật ngày hết hạn cho sinh viên (tính lại createdAt dựa trên mốc 180 ngày)
+router.patch(
+  "/:studentId/expiry",
+  asyncHandler(studentController.updateStudentExpiry)
+);
 export default router;

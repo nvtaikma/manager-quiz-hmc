@@ -12,12 +12,33 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+const mongoose_1 = __importDefault(require("mongoose"));
 const student_1 = __importDefault(require("../models/student"));
+const DEFAULT_LIFESPAN_MS = 180 * 24 * 60 * 60 * 1000;
+function parseExpiryDate(expiryDate, durationDays) {
+    if (expiryDate && typeof expiryDate === "string") {
+        const trimmed = expiryDate.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+            const parsed = new Date(`${trimmed}T23:59:59.999+07:00`);
+            return isNaN(parsed.getTime()) ? null : parsed;
+        }
+        const parsed = new Date(trimmed);
+        return isNaN(parsed.getTime()) ? null : parsed;
+    }
+    if (typeof durationDays === "number" && !isNaN(durationDays) && durationDays > 0) {
+        return new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
+    }
+    return null;
+}
 class StudentsService {
     createStudent(_a) {
         return __awaiter(this, arguments, void 0, function* ({ email, productId, orderId, // new parameter
-        status = "pending", }) {
+        status = "pending", expiryDate, durationDays, }) {
             const normalizedEmail = email.toLowerCase();
+            const targetExpiry = parseExpiryDate(expiryDate, durationDays);
+            const customCreatedAt = targetExpiry
+                ? new Date(targetExpiry.getTime() - DEFAULT_LIFESPAN_MS)
+                : null;
             try {
                 // 1. Kiểm tra xem sinh viên đã có trong môn học và có trạng thái completed/pending chưa
                 const existingCompletedStudent = yield student_1.default.findOne({
@@ -40,20 +61,28 @@ class StudentsService {
                         orderId,
                         status: status
                     });
+                    if (customCreatedAt && (student === null || student === void 0 ? void 0 : student._id)) {
+                        yield student_1.default.collection.updateOne({ _id: new mongoose_1.default.Types.ObjectId(String(student._id)) }, { $set: { createdAt: customCreatedAt, updatedAt: new Date() } });
+                        return { student: Object.assign(Object.assign({}, student.toObject()), { createdAt: customCreatedAt }) };
+                    }
                     return { student };
                 }
                 else {
                     // Trường hợp Thêm thủ công bằng tay (không có orderId): Upsert
+                    const manualStatus = targetExpiry && targetExpiry.getTime() <= Date.now()
+                        ? "expired"
+                        : "completed";
                     const student = yield student_1.default.findOneAndUpdate({ email: normalizedEmail, productId, orderId: { $exists: false } }, // Chỉ update lên các thẻ thêm tay
                     {
                         email: normalizedEmail,
                         productId,
-                        status: "completed" // Luôn lưu thành completed khi add thủ công
+                        status: manualStatus // Luôn lưu thành completed khi add thủ công (trừ khi chọn ngày trong quá khứ)
                     }, { new: true, upsert: true }).lean();
-                    if (student &&
-                        student.createdAt.getTime() !== student.updatedAt.getTime()) {
-                        // Trả về false nếu cập nhật record đang có mà ko tao record moi, nhung de no bao success
-                        return { student };
+                    // Mongoose timestamps khóa cập nhật createdAt trên findOneAndUpdate -> ghi trực tiếp qua Mongo driver
+                    const finalCreatedAt = customCreatedAt || new Date();
+                    if (student === null || student === void 0 ? void 0 : student._id) {
+                        yield student_1.default.collection.updateOne({ _id: new mongoose_1.default.Types.ObjectId(String(student._id)) }, { $set: { createdAt: finalCreatedAt, updatedAt: new Date() } });
+                        return { student: Object.assign(Object.assign({}, student), { createdAt: finalCreatedAt }) };
                     }
                     return { student };
                 }
@@ -71,7 +100,7 @@ class StudentsService {
             const [students, total] = yield Promise.all([
                 student_1.default.find({ productId })
                     .sort({ createdAt: -1 })
-                    .select("-__v -createdAt -updatedAt")
+                    .select("-__v")
                     .skip(skip)
                     .limit(limit)
                     .lean(),
@@ -162,35 +191,31 @@ class StudentsService {
             return yield student_1.default.findByIdAndDelete(studentId);
         });
     }
-    exprireOldStudent() {
+    updateStudentExpiry(studentId, expiryDate) {
         return __awaiter(this, void 0, void 0, function* () {
-            // Tính toán thời điểm 90 ngày trước (Expiration Threshold)
-            const expirationThreshold = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-            console.log(`Bắt đầu kiểm tra học sinh cũ hơn: ${expirationThreshold.toISOString()}`);
-            // Định nghĩa bộ lọc tìm kiếm
-            const filter = {
-                // 1. Chỉ xem xét các trạng thái chưa hết hạn
-                status: { $in: ["completed", "pending"] },
-                // 2. Tìm kiếm những bản ghi được tạo TRƯỚC thời điểm 90 ngày trước
-                createdAt: { $lt: expirationThreshold },
-            };
-            // Định nghĩa hành động cập nhật
-            const update = {
-                status: "expired",
-            };
-            try {
-                // Sử dụng updateMany để cập nhật nhiều bản ghi cùng lúc (RẤT HIỆU QUẢ)
-                const result = yield student_1.default.updateMany(filter, update);
-                console.log(`Đã hoàn tất cập nhật trạng thái. Tổng số document được tìm thấy: ${result.matchedCount}, đã cập nhật: ${result.modifiedCount}`);
-                return {
-                    matchedCount: result.matchedCount,
-                    modifiedCount: result.modifiedCount,
-                };
+            if (!mongoose_1.default.Types.ObjectId.isValid(studentId)) {
+                throw new Error("ID sinh viên không hợp lệ");
             }
-            catch (error) {
-                console.error("Lỗi khi cập nhật trạng thái hết hạn cho học sinh:", error);
-                throw error;
+            const existing = yield student_1.default.findById(studentId).lean();
+            if (!existing) {
+                throw new Error("Không tìm thấy sinh viên");
             }
+            const targetExpiry = parseExpiryDate(expiryDate);
+            if (!targetExpiry) {
+                throw new Error("Ngày hết hạn không hợp lệ");
+            }
+            const newCreatedAt = new Date(targetExpiry.getTime() - DEFAULT_LIFESPAN_MS);
+            let newStatus = existing.status;
+            if (existing.status !== "vip") {
+                if (targetExpiry.getTime() > Date.now() && existing.status === "expired") {
+                    newStatus = "completed";
+                }
+                else if (targetExpiry.getTime() <= Date.now()) {
+                    newStatus = "expired";
+                }
+            }
+            yield student_1.default.collection.updateOne({ _id: new mongoose_1.default.Types.ObjectId(studentId) }, { $set: { createdAt: newCreatedAt, status: newStatus, updatedAt: new Date() } });
+            return yield student_1.default.findById(studentId).select("-__v").lean();
         });
     }
     deleteStudentByProductIdAndEmail(productId, email) {
@@ -217,7 +242,8 @@ class StudentsService {
                     $or: [{ email: { $regex: keyword, $options: "i" } }],
                     productId,
                 })
-                    .select("-__v -createdAt -updatedAt")
+                    .sort({ createdAt: -1 })
+                    .select("-__v")
                     .skip(skip)
                     .limit(limit)
                     .lean(),

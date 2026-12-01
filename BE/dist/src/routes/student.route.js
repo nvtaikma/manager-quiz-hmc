@@ -27,6 +27,6 @@ router.get("/:studentId/courses/:productId/tests", (0, asynHandler_1.default)(st
 router.get("/status/:status", (0, asynHandler_1.default)(student_controller_1.default.getAllStudent));
 // Thêm route mới để cập nhật trạng thái của sinh viên
 router.patch("/:studentId/status", (0, asynHandler_1.default)(student_controller_1.default.updateStudentStatus));
-// Thêm route mới để cập nhật trạng thái hết hạn của sinh viên
-router.patch("/exprire", (0, asynHandler_1.default)(student_controller_1.default.exprireOldStudent));
+// Cập nhật ngày hết hạn cho sinh viên (tính lại createdAt dựa trên mốc 180 ngày)
+router.patch("/:studentId/expiry", (0, asynHandler_1.default)(student_controller_1.default.updateStudentExpiry));
 exports.default = router;
