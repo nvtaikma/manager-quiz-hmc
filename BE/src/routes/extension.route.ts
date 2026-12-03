@@ -12,6 +12,21 @@ router.get(
   apiKeyAuth as any,
   asyncHandler(OrderController.getOrderByEmail),
 );
+router.get(
+  "/orders/customer/extension",
+  apiKeyAuth as any,
+  asyncHandler(OrderController.getCustomerByEmailExtension),
+);
+router.get(
+  "/orders/products/extension",
+  apiKeyAuth as any,
+  asyncHandler(OrderController.getProductsForExtension),
+);
+router.post(
+  "/orders/extension",
+  apiKeyAuth as any,
+  asyncHandler(OrderController.createOrderFromExtension),
+);
 router.patch(
   "/orders/:id/status/extension",
   apiKeyAuth as any,

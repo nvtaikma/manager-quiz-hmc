@@ -772,5 +772,106 @@ class OrderService {
             };
         });
     }
+    getCustomerByEmailForExtension(email) {
+        return __awaiter(this, void 0, void 0, function* () {
+            if (!email || typeof email !== "string" || !email.trim()) {
+                throw new Error("Vui lòng nhập email");
+            }
+            const normalizedEmail = email.toLowerCase().trim();
+            const customer = yield customers_1.default.findOne({ email: normalizedEmail })
+                .select("_id name email avatar status")
+                .lean();
+            return {
+                exists: !!customer,
+                customer: customer || null,
+            };
+        });
+    }
+    getProductsWithRecentForExtension() {
+        return __awaiter(this, void 0, void 0, function* () {
+            const [products, recentOrders] = yield Promise.all([
+                products_1.default.find({ status: { $ne: "inactive" } })
+                    .select("_id name status")
+                    .lean(),
+                order_1.default.find()
+                    .sort({ orderDate: -1 })
+                    .limit(40)
+                    .select("items.productId")
+                    .lean(),
+            ]);
+            const recentIds = [];
+            const seen = new Set();
+            for (const ord of recentOrders) {
+                if (!Array.isArray(ord.items))
+                    continue;
+                for (const item of ord.items) {
+                    const pid = (item === null || item === void 0 ? void 0 : item.productId) ? String(item.productId) : null;
+                    if (pid && !seen.has(pid)) {
+                        seen.add(pid);
+                        recentIds.push(pid);
+                        if (recentIds.length >= 10)
+                            break;
+                    }
+                }
+                if (recentIds.length >= 10)
+                    break;
+            }
+            return {
+                products,
+                recentProductIds: recentIds,
+            };
+        });
+    }
+    createOrderFromExtension(_a) {
+        return __awaiter(this, arguments, void 0, function* ({ name, email, items, isVip = true, }) {
+            if (!email || typeof email !== "string" || !email.trim()) {
+                throw new Error("Email không được để trống");
+            }
+            const normalizedEmail = email.toLowerCase().trim();
+            const isAllowedDomain = normalizedEmail.endsWith("@gmail.com") ||
+                normalizedEmail.endsWith("@icloud.com");
+            if (!isAllowedDomain) {
+                throw new Error("Email phải là @gmail.com hoặc @icloud.com");
+            }
+            if (!Array.isArray(items) || items.length === 0) {
+                throw new Error("Vui lòng chọn ít nhất một môn học");
+            }
+            const existingCustomer = yield customers_1.default.findOne({ email: normalizedEmail })
+                .select("_id name email avatar")
+                .lean();
+            let customerId;
+            if (existingCustomer) {
+                customerId = String(existingCustomer._id);
+            }
+            else {
+                const cleanName = typeof name === "string" ? name.trim() : "";
+                if (cleanName.length < 2) {
+                    throw new Error("Tên khách hàng phải có ít nhất 2 ký tự");
+                }
+                const created = yield customers_1.default.create({
+                    name: cleanName,
+                    email: normalizedEmail,
+                });
+                customerId = String(created._id);
+            }
+            const createdOrder = yield this.createOrder({
+                customerId,
+                items,
+                isVip,
+            });
+            const productDocs = yield products_1.default.find({
+                _id: { $in: items.map((item) => item.productId) },
+            })
+                .select("_id name")
+                .lean();
+            const productNameMap = new Map(productDocs.map((p) => [String(p._id), p.name]));
+            return Object.assign(Object.assign({}, createdOrder), { customerId, products: (createdOrder.items || []).map((it) => ({
+                    _id: String(it.productId),
+                    name: productNameMap.get(String(it.productId)) || "Môn học",
+                    type: it.type,
+                    amount: it.amount,
+                })) });
+        });
+    }
 }
 exports.default = new OrderService();

@@ -21,7 +21,7 @@ Mở Terminal (PowerShell) tại thư mục gốc của dự án (`EDIT_1_8`) v�
 
 ### 🔹 Trường hợp 1: Build & Push cả Backend và Frontend
 ```powershell
-.\build-docker.ps1 -be v22 -fe v25
+.\build-docker.ps1 -be v27 -fe v27
 ```
 *(Mẹo: Bạn có thể truyền `-be 22 -fe 25` hoặc `-be v22 -fe v25` đều được. Nếu chỉ gõ `.\build-docker.ps1` không kèm tham số thì mặc định sẽ lấy bản lưu trong file là `v22` và `v25`).*
 
@@ -37,7 +37,7 @@ Mở Terminal (PowerShell) tại thư mục gốc của dự án (`EDIT_1_8`) v�
 
 ### 🔹 Trường hợp 4: Chỉ muốn Build thử ở máy, chưa Push lên Docker Hub
 ```powershell
-.\build-docker.ps1 -be v22 -fe v25 -noPush
+.\build-docker.ps1 -be v27 -fe v27 -noPush
 ```
 
 ---

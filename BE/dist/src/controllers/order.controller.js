@@ -179,5 +179,53 @@ class OrderController {
             });
         });
     }
+    getCustomerByEmailExtension(req, res) {
+        return __awaiter(this, void 0, void 0, function* () {
+            try {
+                const { email } = req.query;
+                const data = yield order_service_1.default.getCustomerByEmailForExtension(email);
+                return res.status(200).json({
+                    message: "Customer check completed",
+                    data,
+                });
+            }
+            catch (error) {
+                return res.status(400).json({
+                    message: error.message || "Không thể kiểm tra khách hàng",
+                });
+            }
+        });
+    }
+    getProductsForExtension(_req, res) {
+        return __awaiter(this, void 0, void 0, function* () {
+            const data = yield order_service_1.default.getProductsWithRecentForExtension();
+            return res.status(200).json({
+                message: "Products fetched successfully",
+                data,
+            });
+        });
+    }
+    createOrderFromExtension(req, res) {
+        return __awaiter(this, void 0, void 0, function* () {
+            try {
+                const { name, email, items, isVip } = req.body;
+                const order = yield order_service_1.default.createOrderFromExtension({
+                    name,
+                    email,
+                    items,
+                    isVip,
+                });
+                return res.status(201).json({
+                    message: "Order created successfully",
+                    data: order,
+                });
+            }
+            catch (error) {
+                return res.status(400).json({
+                    message: error.message || "Không thể tạo đơn hàng",
+                });
+            }
+        });
+    }
 }
 exports.default = new OrderController();

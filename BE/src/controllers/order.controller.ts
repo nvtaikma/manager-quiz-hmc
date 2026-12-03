@@ -168,6 +168,49 @@ class OrderController {
       data: orders,
     });
   }
+
+  async getCustomerByEmailExtension(req: Request, res: Response) {
+    try {
+      const { email } = req.query as { email: string };
+      const data = await OrderService.getCustomerByEmailForExtension(email);
+      return res.status(200).json({
+        message: "Customer check completed",
+        data,
+      });
+    } catch (error: any) {
+      return res.status(400).json({
+        message: error.message || "Không thể kiểm tra khách hàng",
+      });
+    }
+  }
+
+  async getProductsForExtension(_req: Request, res: Response) {
+    const data = await OrderService.getProductsWithRecentForExtension();
+    return res.status(200).json({
+      message: "Products fetched successfully",
+      data,
+    });
+  }
+
+  async createOrderFromExtension(req: Request, res: Response) {
+    try {
+      const { name, email, items, isVip } = req.body;
+      const order = await OrderService.createOrderFromExtension({
+        name,
+        email,
+        items,
+        isVip,
+      });
+      return res.status(201).json({
+        message: "Order created successfully",
+        data: order,
+      });
+    } catch (error: any) {
+      return res.status(400).json({
+        message: error.message || "Không thể tạo đơn hàng",
+      });
+    }
+  }
 }
 
 export default new OrderController();

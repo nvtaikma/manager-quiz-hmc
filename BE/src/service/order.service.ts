@@ -844,6 +844,129 @@ class OrderService {
       orders: populatedOrders, // Hoặc trả về 'orders' gốc nếu FE không cần customer lặp lại
     };
   }
+
+  async getCustomerByEmailForExtension(email: string) {
+    if (!email || typeof email !== "string" || !email.trim()) {
+      throw new Error("Vui lòng nhập email");
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const customer = await Customer.findOne({ email: normalizedEmail })
+      .select("_id name email avatar status")
+      .lean();
+
+    return {
+      exists: !!customer,
+      customer: customer || null,
+    };
+  }
+
+  async getProductsWithRecentForExtension() {
+    const [products, recentOrders] = await Promise.all([
+      Product.find({ status: { $ne: "inactive" } })
+        .select("_id name status")
+        .lean(),
+      Order.find()
+        .sort({ orderDate: -1 })
+        .limit(40)
+        .select("items.productId")
+        .lean(),
+    ]);
+
+    const recentIds: string[] = [];
+    const seen = new Set<string>();
+
+    for (const ord of recentOrders) {
+      if (!Array.isArray(ord.items)) continue;
+      for (const item of ord.items) {
+        const pid = item?.productId ? String(item.productId) : null;
+        if (pid && !seen.has(pid)) {
+          seen.add(pid);
+          recentIds.push(pid);
+          if (recentIds.length >= 10) break;
+        }
+      }
+      if (recentIds.length >= 10) break;
+    }
+
+    return {
+      products,
+      recentProductIds: recentIds,
+    };
+  }
+
+  async createOrderFromExtension({
+    name,
+    email,
+    items,
+    isVip = true,
+  }: {
+    name?: string;
+    email: string;
+    items: { productId: string; selectedType: string }[];
+    isVip?: boolean;
+  }) {
+    if (!email || typeof email !== "string" || !email.trim()) {
+      throw new Error("Email không được để trống");
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const isAllowedDomain =
+      normalizedEmail.endsWith("@gmail.com") ||
+      normalizedEmail.endsWith("@icloud.com");
+    if (!isAllowedDomain) {
+      throw new Error("Email phải là @gmail.com hoặc @icloud.com");
+    }
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error("Vui lòng chọn ít nhất một môn học");
+    }
+
+    const existingCustomer = await Customer.findOne({ email: normalizedEmail })
+      .select("_id name email avatar")
+      .lean();
+
+    let customerId: string;
+    if (existingCustomer) {
+      customerId = String(existingCustomer._id);
+    } else {
+      const cleanName = typeof name === "string" ? name.trim() : "";
+      if (cleanName.length < 2) {
+        throw new Error("Tên khách hàng phải có ít nhất 2 ký tự");
+      }
+      const created = await Customer.create({
+        name: cleanName,
+        email: normalizedEmail,
+      });
+      customerId = String(created._id);
+    }
+
+    const createdOrder = await this.createOrder({
+      customerId,
+      items,
+      isVip,
+    });
+
+    const productDocs = await Product.find({
+      _id: { $in: items.map((item) => item.productId) },
+    })
+      .select("_id name")
+      .lean();
+    const productNameMap = new Map(
+      productDocs.map((p) => [String(p._id), p.name])
+    );
+
+    return {
+      ...createdOrder,
+      customerId,
+      products: (createdOrder.items || []).map((it: any) => ({
+        _id: String(it.productId),
+        name: productNameMap.get(String(it.productId)) || "Môn học",
+        type: it.type,
+        amount: it.amount,
+      })),
+    };
+  }
 }
 
 export default new OrderService();
