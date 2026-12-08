@@ -52,6 +52,8 @@ import {
   ImageIcon,
   ChevronUp,
   Copy,
+  FileSpreadsheet,
+  Filter,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useRouter } from "next/navigation";
@@ -63,6 +65,7 @@ import { API_BASE_URL } from "@/contants/api";
 import { fetchApi } from "@/lib/api";
 import { handleImageUpload } from "@/lib/upload";
 import { Virtuoso } from "react-virtuoso";
+import { DuplicateQuestionsDialog } from "./DuplicateQuestionsDialog";
 
 interface Answer {
   _id: string;
@@ -243,6 +246,8 @@ export function SyllabusManager({ productId }: { productId: string }) {
   const [showImagePreview, setShowImagePreview] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [showDuplicateDialog, setShowDuplicateDialog] = useState(false);
   const { toast } = useToast();
   const router = useRouter();
   const imageFileInputRef = useRef<HTMLInputElement>(null);
@@ -549,6 +554,142 @@ export function SyllabusManager({ productId }: { productId: string }) {
     }
   };
 
+  // Xuất đề cương ra file Excel (mỗi đề tô xám/trắng xen kẽ)
+  const exportToExcel = async () => {
+    if (filteredQuestions.length === 0) {
+      toast({
+        title: "Thông báo",
+        description: "Không có câu hỏi nào để xuất.",
+      });
+      return;
+    }
+
+    try {
+      setExporting(true);
+      const ExcelJS = (await import("exceljs")).default;
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("Đề cương");
+
+      sheet.columns = [
+        { header: "Tên đề", key: "exam", width: 28 },
+        { header: "STT", key: "stt", width: 6 },
+        { header: "Câu hỏi", key: "text", width: 60 },
+        { header: "Đáp án A", key: "a", width: 32 },
+        { header: "Đáp án B", key: "b", width: 32 },
+        { header: "Đáp án C", key: "c", width: 32 },
+        { header: "Đáp án D", key: "d", width: 32 },
+        { header: "Đáp án đúng", key: "correct", width: 14 },
+        { header: "Độ khó", key: "difficulty", width: 12 },
+        { header: "Hình ảnh", key: "image", width: 30 },
+      ];
+
+      const border = {
+        top: { style: "thin" as const, color: { argb: "FFBFBFBF" } },
+        left: { style: "thin" as const, color: { argb: "FFBFBFBF" } },
+        bottom: { style: "thin" as const, color: { argb: "FFBFBFBF" } },
+        right: { style: "thin" as const, color: { argb: "FFBFBFBF" } },
+      };
+
+      const headerRow = sheet.getRow(1);
+      headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      headerRow.alignment = { vertical: "middle", horizontal: "center" };
+      headerRow.height = 24;
+      headerRow.eachCell((cell) => {
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FF404040" },
+        };
+        cell.border = border;
+      });
+
+      const stripLabel = (t: string) => t.trim().replace(/^[A-D]\.\s*/, "");
+      const labels = ["A", "B", "C", "D"];
+
+      let examGroupIndex = -1;
+      let lastExamId = "";
+      let stt = 0;
+
+      filteredQuestions.forEach((q) => {
+        if (q.examId !== lastExamId) {
+          examGroupIndex++;
+          lastExamId = q.examId;
+          stt = 0;
+        }
+        stt++;
+
+        const sorted = [...q.answers].sort((a, b) => a.order - b.order);
+        const correctLabels = sorted
+          .map((a, i) => (a.isCorrect ? labels[i] || `${i + 1}` : null))
+          .filter(Boolean)
+          .join(", ");
+
+        const row = sheet.addRow({
+          exam: q.examName,
+          stt,
+          text: q.text.trim(),
+          a: sorted[0] ? stripLabel(sorted[0].text) : "",
+          b: sorted[1] ? stripLabel(sorted[1].text) : "",
+          c: sorted[2] ? stripLabel(sorted[2].text) : "",
+          d: sorted[3] ? stripLabel(sorted[3].text) : "",
+          correct: correctLabels,
+          difficulty: getDifficultyText(q.difficulty),
+          image: q.image || "",
+        });
+
+        const bg = examGroupIndex % 2 === 0 ? "FFE7E6E6" : "FFFFFFFF";
+        row.eachCell({ includeEmpty: true }, (cell) => {
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: bg },
+          };
+          cell.border = border;
+          cell.alignment = { vertical: "top", wrapText: true };
+        });
+        [2, 8, 9].forEach((c) => {
+          row.getCell(c).alignment = {
+            vertical: "top",
+            horizontal: "center",
+            wrapText: true,
+          };
+        });
+      });
+
+      sheet.views = [{ state: "frozen", ySplit: 1 }];
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const safeName = (product?.name || "de-cuong")
+        .replace(/[\\/:*?"<>|]/g, "-")
+        .trim();
+      link.href = url;
+      link.download = `De-cuong-${safeName}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      toast({
+        title: "Thành công",
+        description: `Đã xuất ${filteredQuestions.length} câu hỏi ra file Excel.`,
+      });
+    } catch (error) {
+      console.error("Lỗi khi xuất Excel:", error);
+      toast({
+        title: "Lỗi",
+        description: "Không thể xuất file Excel. Vui lòng thử lại.",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // Clear search
   const clearSearch = () => {
     setSearchTerm("");
@@ -606,13 +747,33 @@ export function SyllabusManager({ productId }: { productId: string }) {
             Tổng số câu hỏi: {filteredQuestions.length} / {questions.length}
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => router.push(`/product-exams/${productId}`)}
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" /> Quay lại đề thi
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowDuplicateDialog(true)}
+            disabled={questions.length === 0}
+          >
+            <Filter className="mr-2 h-4 w-4" />
+            Lọc trùng
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={exportToExcel}
+            disabled={exporting || filteredQuestions.length === 0}
+          >
+            <FileSpreadsheet className="mr-2 h-4 w-4" />
+            {exporting ? "Đang xuất..." : "Xuất Excel"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push(`/product-exams/${productId}`)}
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" /> Quay lại đề thi
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         {/* Filters */}
@@ -954,6 +1115,23 @@ export function SyllabusManager({ productId }: { productId: string }) {
             </div>
           </DialogContent>
         </Dialog>
+
+        {/* Duplicate Questions Comparison Dialog */}
+        <DuplicateQuestionsDialog
+          open={showDuplicateDialog}
+          onOpenChange={setShowDuplicateDialog}
+          questions={questions}
+          productName={product?.name}
+          getDifficultyText={getDifficultyText}
+          onImagePreview={(url) => {
+            setImagePreviewUrl(url);
+            setShowImagePreview(true);
+          }}
+          onQuestionsDeleted={(deletedIds) => {
+            const deletedSet = new Set(deletedIds);
+            setQuestions((prev) => prev.filter((q) => !deletedSet.has(q._id)));
+          }}
+        />
 
         {/* Scroll to Top Button */}
         {showScrollTop && (
