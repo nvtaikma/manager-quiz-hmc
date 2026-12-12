@@ -97,8 +97,8 @@ export default function UserSessionModal({ isOpen, onClose, userId, userName, ex
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="w-[94vw] sm:max-w-md max-h-[88vh] flex flex-col p-4 sm:p-6">
-        <DialogHeader className="pr-6">
+      <DialogContent className="w-[94vw] sm:max-w-md max-h-[88vh] flex flex-col overflow-hidden p-4 sm:p-6">
+        <DialogHeader className="pr-6 shrink-0">
           <DialogTitle className="text-base sm:text-lg text-left truncate">
             Phiên đăng nhập: {userName}
           </DialogTitle>
@@ -117,7 +117,7 @@ export default function UserSessionModal({ isOpen, onClose, userId, userName, ex
                 Người dùng này chưa có dữ liệu.
             </div>
         ) : (
-            <div className="space-y-3 sm:space-y-4 overflow-hidden flex flex-col flex-1">
+            <div className="space-y-3 sm:space-y-4 overflow-hidden flex flex-col flex-1 min-h-0">
                  {/* Trạng thái hiện tại */}
                  <div className="flex items-center justify-between p-2.5 sm:p-3 border rounded-lg bg-gray-50 shrink-0">
                     <span className="font-medium text-xs sm:text-sm">Trạng thái hiện tại:</span>
@@ -133,7 +133,7 @@ export default function UserSessionModal({ isOpen, onClose, userId, userName, ex
                          Không có lịch sử đăng nhập nào.
                      </div>
                  ) : (
-                     <div className="space-y-3 max-h-[56vh] sm:max-h-[400px] overflow-y-auto pr-1 sm:pr-2">
+                     <div className="space-y-3 flex-1 min-h-0 overflow-y-auto pr-1 sm:pr-2">
                         {userSession.sessionHistory.map((s) => (
                           <div key={s._id} className="flex flex-col space-y-2 p-2.5 sm:p-3 border rounded-lg">
                               <div className="flex items-start space-x-2.5 sm:space-x-3">

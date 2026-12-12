@@ -35,6 +35,7 @@ class OrderService {
                     $project: {
                         _id: 1,
                         customerId: {
+                            _id: { $arrayElemAt: ["$customer._id", 0] },
                             name: { $arrayElemAt: ["$customer.name", 0] },
                             email: { $arrayElemAt: ["$customer.email", 0] },
                             avatar: { $arrayElemAt: ["$customer.avatar", 0] },

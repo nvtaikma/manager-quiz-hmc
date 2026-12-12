@@ -5,7 +5,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { BookMarked } from "lucide-react";
 import { API_BASE_URL } from "@/contants/api";
@@ -82,8 +81,8 @@ export default function UserCoursesModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[94vw] sm:max-w-3xl max-h-[88vh] flex flex-col p-4 sm:p-6">
-        <DialogHeader className="pr-6">
+      <DialogContent className="w-[94vw] sm:max-w-3xl max-h-[88vh] flex flex-col overflow-hidden p-4 sm:p-6">
+        <DialogHeader className="pr-6 shrink-0">
           <DialogTitle className="flex items-center gap-2 text-base sm:text-xl border-b pb-3 sm:pb-4 text-left leading-snug">
             <BookMarked className="h-5 w-5 sm:h-6 sm:w-6 text-primary shrink-0" />
             <span className="truncate">
@@ -92,7 +91,7 @@ export default function UserCoursesModal({
           </DialogTitle>
         </DialogHeader>
         
-        <ScrollArea className="max-h-[68vh] sm:max-h-[500px] w-full mt-2 sm:mt-4">
+        <div className="flex-1 min-h-0 overflow-y-auto w-full mt-2 sm:mt-4 pr-1">
           <div className="pr-2 sm:pr-4">
             {loading ? (
               <div className="flex flex-col items-center justify-center p-8 sm:p-12 space-y-4">
@@ -148,7 +147,7 @@ export default function UserCoursesModal({
               </div>
             )}
           </div>
-        </ScrollArea>
+        </div>
       </DialogContent>
     </Dialog>
   );

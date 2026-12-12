@@ -1,329 +1,362 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { ComparisonResults as ComparisonResultsType } from "../hooks/useComparison";
+import React, { useState, useMemo } from "react";
+import {
+  AnswerMatchKind,
+  ComparisonResults as ComparisonResultsType,
+} from "../hooks/useComparison";
 import { QuestionData } from "../hooks/useQuestions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { ArrowRight, Check, Search, X } from "lucide-react";
 
 interface ComparisonResultsProps {
   results: ComparisonResultsType | null;
   pdfJsonData: QuestionData[];
   apiJsonData: QuestionData[];
-  onProceedToDeduplication: () => void;
+  onMoveToUnmatched?: (pdfIndex: number) => void;
+}
+
+type MatchFilterType = "all" | AnswerMatchKind;
+
+function renderQuestionCardContent(q: QuestionData, showExamBadge = false) {
+  const optionEntries = Object.entries(q.options || {});
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-sm font-medium text-gray-900 leading-snug break-words">
+          {q.question}
+        </p>
+        {showExamBadge && q.examName && (
+          <Badge variant="outline" className="shrink-0 text-xs">
+            {q.examName}
+          </Badge>
+        )}
+      </div>
+
+      {optionEntries.length > 0 && (
+        <div className="space-y-1">
+          {optionEntries.map(([key, value]) => {
+            const isCorrect = q.correct_answer === key;
+            return (
+              <div
+                key={key}
+                className={`flex items-start gap-1.5 rounded px-2 py-1 text-xs leading-relaxed ${
+                  isCorrect
+                    ? "bg-emerald-50 text-emerald-900 border border-emerald-200 font-medium"
+                    : "bg-gray-50 text-gray-700 border border-transparent"
+                }`}
+              >
+                <span className="font-semibold shrink-0">{key}.</span>
+                <span className="flex-1 break-words">{value}</span>
+                {isCorrect && (
+                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderAnswerMatchBadge(answerMatch?: AnswerMatchKind) {
+  switch (answerMatch) {
+    case "exact":
+      return (
+        <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 text-xs">
+          Trùng y hệt
+        </Badge>
+      );
+    case "diff_correct":
+      return (
+        <Badge className="bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-100 text-xs">
+          Lệch đáp án đúng
+        </Badge>
+      );
+    case "diff_answers":
+      return (
+        <Badge className="bg-blue-100 text-blue-800 border border-blue-200 hover:bg-blue-100 text-xs">
+          Khác đáp án
+        </Badge>
+      );
+    default:
+      return null;
+  }
 }
 
 const ComparisonResults: React.FC<ComparisonResultsProps> = ({
   results,
   pdfJsonData,
   apiJsonData,
-  onProceedToDeduplication,
+  onMoveToUnmatched,
 }) => {
-  // Constants for infinite scroll configuration
-  const INITIAL_BATCH_SIZE = 50; // Initial number of items to display
-  const BATCH_INCREMENT = 30; // Number of items to load per batch
+  const BATCH_SIZE = 50;
 
-  // State for tracked displayed items in each table
-  const [visibleMatchedCount, setVisibleMatchedCount] =
-    useState(INITIAL_BATCH_SIZE);
+  const [matchedSearch, setMatchedSearch] = useState("");
+  const [answerMatchFilter, setAnswerMatchFilter] =
+    useState<MatchFilterType>("all");
+  const [visibleMatchedCount, setVisibleMatchedCount] = useState(BATCH_SIZE);
   const [visibleUnmatchedCount, setVisibleUnmatchedCount] =
-    useState(INITIAL_BATCH_SIZE);
-  const [isLoadingMore, setIsLoadingMore] = useState<{
-    matched: boolean;
-    unmatched: boolean;
-  }>({
-    matched: false,
-    unmatched: false,
-  });
+    useState(BATCH_SIZE);
 
-  // References for intersection observers
-  const matchedEndRef = useRef<HTMLDivElement>(null);
-  const unmatchedEndRef = useRef<HTMLDivElement>(null);
+  const matchEntries = useMemo(() => {
+    if (!results) return [];
+    const query = matchedSearch.trim().toLowerCase();
 
-  // Create safe variables that don't depend on results being non-null
-  const matchEntries = results ? Array.from(results.matches.entries()) : [];
-  const unmatchedIndices = results ? results.unmatchedPdfIndices : [];
+    return Array.from(results.matches.entries()).filter(
+      ([pdfIndex, apiIndex]) => {
+        const detail = results.matchDetails?.get(pdfIndex);
+        if (
+          answerMatchFilter !== "all" &&
+          detail?.answerMatch !== answerMatchFilter
+        ) {
+          return false;
+        }
+        if (query) {
+          const pdfQ = pdfJsonData[pdfIndex];
+          const apiQ = apiJsonData[apiIndex];
+          const hit =
+            pdfQ?.question.toLowerCase().includes(query) ||
+            apiQ?.question.toLowerCase().includes(query) ||
+            apiQ?.examName?.toLowerCase().includes(query);
+          if (!hit) return false;
+        }
+        return true;
+      },
+    );
+  }, [
+    results,
+    matchedSearch,
+    answerMatchFilter,
+    pdfJsonData,
+    apiJsonData,
+  ]);
 
-  // Memoized slices of data for rendering
+  const unmatchedIndices = useMemo(
+    () => (results ? results.unmatchedPdfIndices : []),
+    [results],
+  );
+
+  if (!results) return null;
+
   const matchesToShow = matchEntries.slice(0, visibleMatchedCount);
   const unmatchedToShow = unmatchedIndices.slice(0, visibleUnmatchedCount);
 
-  // Handler to manually load more items
-  const handleLoadMore = useCallback(
-    (type: "matched" | "unmatched") => {
-      if (type === "matched") {
-        setVisibleMatchedCount((prev) =>
-          Math.min(prev + BATCH_INCREMENT * 2, matchEntries.length)
-        );
-      } else {
-        setVisibleUnmatchedCount((prev) =>
-          Math.min(prev + BATCH_INCREMENT * 2, unmatchedIndices.length)
-        );
-      }
-    },
-    [matchEntries.length, unmatchedIndices.length]
-  );
-
-  // Set up intersection observers for infinite scrolling
-  useEffect(() => {
-    if (!results) return; // Early return if no results
-
-    const matchedObserver = new IntersectionObserver(
-      (entries) => {
-        const [entry] = entries;
-        if (
-          entry.isIntersecting &&
-          visibleMatchedCount < matchEntries.length &&
-          !isLoadingMore.matched
-        ) {
-          setIsLoadingMore((prev) => ({ ...prev, matched: true }));
-          // Use setTimeout to avoid blocking the main thread during rendering
-          setTimeout(() => {
-            setVisibleMatchedCount((prev) =>
-              Math.min(prev + BATCH_INCREMENT, matchEntries.length)
-            );
-            setIsLoadingMore((prev) => ({ ...prev, matched: false }));
-          }, 10);
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    const unmatchedObserver = new IntersectionObserver(
-      (entries) => {
-        const [entry] = entries;
-        if (
-          entry.isIntersecting &&
-          visibleUnmatchedCount < unmatchedIndices.length &&
-          !isLoadingMore.unmatched
-        ) {
-          setIsLoadingMore((prev) => ({ ...prev, unmatched: true }));
-          setTimeout(() => {
-            setVisibleUnmatchedCount((prev) =>
-              Math.min(prev + BATCH_INCREMENT, unmatchedIndices.length)
-            );
-            setIsLoadingMore((prev) => ({ ...prev, unmatched: false }));
-          }, 10);
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    // Connect observers to refs if they exist
-    if (matchedEndRef.current && visibleMatchedCount < matchEntries.length) {
-      matchedObserver.observe(matchedEndRef.current);
-    }
-
-    if (
-      unmatchedEndRef.current &&
-      visibleUnmatchedCount < unmatchedIndices.length
-    ) {
-      unmatchedObserver.observe(unmatchedEndRef.current);
-    }
-
-    return () => {
-      matchedObserver.disconnect();
-      unmatchedObserver.disconnect();
-    };
-  }, [
-    visibleMatchedCount,
-    visibleUnmatchedCount,
-    matchEntries.length,
-    unmatchedIndices.length,
-    isLoadingMore,
-    results,
-  ]);
-
-  // Early return if no results after all hooks have been declared
-  if (!results) return null;
-
   return (
-    <div className="mt-8">
-      <div className="mb-6">
-        {/* Hiển thị câu hỏi có trong đề cương */}
-        <h2 className="text-2xl font-bold text-gray-800 border-b pb-2 mb-4">
-          Câu hỏi có trong đề cương ({visibleMatchedCount}/{matchEntries.length}
-          )
-        </h2>
+    <div className="mt-8 space-y-8">
+      {/* Bảng 1: Câu hỏi có trong đề cương */}
+      <div>
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b pb-3 mb-4">
+          <h2 className="text-2xl font-bold text-gray-800">
+            Câu hỏi có trong đề cương ({matchEntries.length})
+          </h2>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+              <Input
+                placeholder="Tìm trong câu đã khớp..."
+                value={matchedSearch}
+                onChange={(e) => setMatchedSearch(e.target.value)}
+                className="pl-8 pr-8 h-9"
+              />
+              {matchedSearch && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-1 top-1 h-7 w-7"
+                  onClick={() => setMatchedSearch("")}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
+
+            <Select
+              value={answerMatchFilter}
+              onValueChange={(v) => setAnswerMatchFilter(v as MatchFilterType)}
+            >
+              <SelectTrigger className="w-full sm:w-48 h-9">
+                <SelectValue placeholder="Đối chiếu đáp án" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tất cả đối chiếu</SelectItem>
+                <SelectItem value="exact">Trùng y hệt</SelectItem>
+                <SelectItem value="diff_correct">Lệch đáp án đúng</SelectItem>
+                <SelectItem value="diff_answers">Khác đáp án</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
 
         {matchEntries.length > 0 ? (
-          <>
-            <div
-              className="overflow-auto max-h-[60vh]"
-              role="region"
-              aria-label="Câu hỏi có trong đề cương"
-            >
-              <table className="w-full text-sm text-left text-gray-500 border-collapse border border-gray-200">
-                <thead className="text-xs text-gray-700 uppercase bg-gray-50 sticky top-0 z-10">
-                  <tr>
-                    <th className="w-1/2 px-6 py-3 border border-gray-200">
-                      Câu hỏi trong PDF
-                    </th>
-                    <th className="w-1/2 px-6 py-3 border border-gray-200">
-                      Câu hỏi trong Đề cương API
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {matchesToShow.map(([pdfIndex, apiIndex]) => (
-                    <tr key={`match-${pdfIndex}`}>
-                      <td className="px-4 py-2 border border-gray-200">
-                        {pdfJsonData[pdfIndex].question}
+          <div
+            className="overflow-auto max-h-[65vh] border rounded-lg"
+            role="region"
+            aria-label="Câu hỏi có trong đề cương"
+          >
+            <table className="w-full text-sm text-left border-collapse table-fixed">
+              <thead className="text-xs text-gray-700 uppercase bg-gray-100 sticky top-0 z-10 border-b">
+                <tr>
+                  <th className="w-[46%] px-4 py-3 border-r">
+                    Câu hỏi trong PDF
+                  </th>
+                  <th className="w-[54%] px-4 py-3">
+                    Câu hỏi tương ứng trong Đề cương API (đối chiếu đáp án)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {matchesToShow.map(([pdfIndex, apiIndex], rowIdx) => {
+                  const detail = results.matchDetails?.get(pdfIndex);
+                  return (
+                    <tr
+                      key={`match-${pdfIndex}`}
+                      className={`border-b align-top ${
+                        rowIdx % 2 === 0 ? "bg-white" : "bg-gray-50/70"
+                      }`}
+                    >
+                      <td className="px-4 py-3 border-r">
+                        <div className="mb-1.5 flex items-center gap-2">
+                          <Badge variant="outline" className="text-xs">
+                            PDF #{pdfIndex + 1}
+                          </Badge>
+                        </div>
+                        {renderQuestionCardContent(pdfJsonData[pdfIndex])}
                       </td>
-                      <td className="px-4 py-2 border border-gray-200">
-                        {apiJsonData[apiIndex].question}
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {detail && (
+                              <Badge className="bg-blue-600 text-white hover:bg-blue-600 text-xs">
+                                Giống {detail.similarity}%
+                              </Badge>
+                            )}
+                            {renderAnswerMatchBadge(detail?.answerMatch)}
+                          </div>
+                          {onMoveToUnmatched && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                              onClick={() => onMoveToUnmatched(pdfIndex)}
+                            >
+                              Chuyển sang chưa khớp
+                              <ArrowRight className="ml-1 h-3 w-3" />
+                            </Button>
+                          )}
+                        </div>
+                        {renderQuestionCardContent(apiJsonData[apiIndex], true)}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  );
+                })}
+              </tbody>
+            </table>
 
-              {/* Hiển thị trạng thái loading và nút tải thêm */}
-              <div ref={matchedEndRef} className="py-4 text-center">
-                {visibleMatchedCount < matchEntries.length && (
-                  <>
-                    {isLoadingMore.matched ? (
-                      <div className="flex justify-center items-center py-4">
-                        <div className="loader ease-linear rounded-full border-2 border-t-2 border-gray-200 h-6 w-6 mr-2"></div>
-                        <span>Đang tải thêm...</span>
-                      </div>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        onClick={() => handleLoadMore("matched")}
-                        className="mx-auto"
-                      >
-                        Tải thêm (
-                        {Math.min(
-                          BATCH_INCREMENT * 2,
-                          matchEntries.length - visibleMatchedCount
-                        )}{" "}
-                        câu)
-                      </Button>
-                    )}
-                  </>
-                )}
-                {visibleMatchedCount === matchEntries.length && (
-                  <p className="text-gray-500">
-                    Đã hiển thị tất cả {matchEntries.length} kết quả
-                  </p>
-                )}
+            {visibleMatchedCount < matchEntries.length && (
+              <div className="py-3 text-center bg-gray-50 border-t">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setVisibleMatchedCount((prev) => prev + BATCH_SIZE)
+                  }
+                >
+                  Hiển thị thêm ({matchEntries.length - visibleMatchedCount} câu
+                  còn lại)
+                </Button>
               </div>
-            </div>
-          </>
+            )}
+          </div>
         ) : (
-          <p className="text-center p-4 bg-gray-50 border border-gray-200 rounded-md">
-            Không tìm thấy câu hỏi nào khớp với đề cương.
+          <p className="text-center p-4 bg-gray-50 border border-gray-200 rounded-md text-gray-600">
+            Không tìm thấy câu hỏi nào khớp với bộ lọc hiện tại.
           </p>
         )}
       </div>
 
-      {/* Hiển thị câu hỏi không có trong đề cương */}
-      <div className="mb-6">
+      {/* Bảng 2: Câu hỏi không có trong đề cương */}
+      <div>
         <h2 className="text-2xl font-bold text-gray-800 border-b pb-2 mb-4">
-          Câu hỏi không có trong đề cương ({visibleUnmatchedCount}/
-          {unmatchedIndices.length})
+          Câu hỏi không có trong đề cương ({unmatchedIndices.length})
         </h2>
 
         {unmatchedIndices.length > 0 ? (
-          <>
-            <div
-              className="overflow-auto max-h-[60vh]"
-              role="region"
-              aria-label="Câu hỏi không có trong đề cương"
-            >
-              <table className="w-full text-sm text-left text-gray-500 border-collapse border border-gray-200">
-                <thead className="text-xs text-gray-700 uppercase bg-gray-50 sticky top-0 z-10">
-                  <tr>
-                    <th className="w-1/2 px-6 py-3 border border-gray-200">
-                      Câu hỏi trong PDF
-                    </th>
-                    <th className="w-1/2 px-6 py-3 border border-gray-200">
-                      Trạng thái
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {unmatchedToShow.map((pdfIndex) => (
-                    <tr key={`unmatched-${pdfIndex}`}>
-                      <td className="px-4 py-2 border border-gray-200">
-                        {pdfJsonData[pdfIndex].question}
-                      </td>
-                      <td className="px-4 py-2 border border-gray-200 bg-gray-100 text-gray-400 italic">
-                        Không tìm thấy trong đề cương
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Hiển thị trạng thái loading và nút tải thêm */}
-              <div ref={unmatchedEndRef} className="py-4 text-center">
-                {visibleUnmatchedCount < unmatchedIndices.length && (
-                  <>
-                    {isLoadingMore.unmatched ? (
-                      <div className="flex justify-center items-center py-4">
-                        <div className="loader ease-linear rounded-full border-2 border-t-2 border-gray-200 h-6 w-6 mr-2"></div>
-                        <span>Đang tải thêm...</span>
+          <div
+            className="overflow-auto max-h-[60vh] border rounded-lg"
+            role="region"
+            aria-label="Câu hỏi không có trong đề cương"
+          >
+            <table className="w-full text-sm text-left border-collapse table-fixed">
+              <thead className="text-xs text-gray-700 uppercase bg-gray-100 sticky top-0 z-10 border-b">
+                <tr>
+                  <th className="w-[75%] px-4 py-3 border-r">
+                    Câu hỏi trong PDF
+                  </th>
+                  <th className="w-[25%] px-4 py-3">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unmatchedToShow.map((pdfIndex, rowIdx) => (
+                  <tr
+                    key={`unmatched-${pdfIndex}`}
+                    className={`border-b align-top ${
+                      rowIdx % 2 === 0 ? "bg-white" : "bg-gray-50/70"
+                    }`}
+                  >
+                    <td className="px-4 py-3 border-r">
+                      <div className="mb-1.5">
+                        <Badge variant="outline" className="text-xs">
+                          PDF #{pdfIndex + 1}
+                        </Badge>
                       </div>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        onClick={() => handleLoadMore("unmatched")}
-                        className="mx-auto"
-                      >
-                        Tải thêm (
-                        {Math.min(
-                          BATCH_INCREMENT * 2,
-                          unmatchedIndices.length - visibleUnmatchedCount
-                        )}{" "}
-                        câu)
-                      </Button>
-                    )}
-                  </>
-                )}
-                {visibleUnmatchedCount === unmatchedIndices.length && (
-                  <p className="text-gray-500">
-                    Đã hiển thị tất cả {unmatchedIndices.length} kết quả
-                  </p>
-                )}
-              </div>
-            </div>
+                      {renderQuestionCardContent(pdfJsonData[pdfIndex])}
+                    </td>
+                    <td className="px-4 py-3 text-gray-500 italic text-xs">
+                      Không tìm thấy trong đề cương API (sẽ đưa sang Bước 4 để
+                      lọc trùng nội bộ)
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
 
-            {/* Nút chuyển sang bước loại bỏ trùng lặp */}
-            {/* <div className="flex justify-center my-6">
-              <Button
-                id="proceed-to-step4-btn"
-                variant="default"
-                className="mt-4 mx-auto block bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700"
-                onClick={onProceedToDeduplication}
-              >
-                Tiếp tục bước 4: Loại bỏ trùng lặp ({unmatchedIndices.length}{" "}
-                câu)
-              </Button>
-            </div> */}
-          </>
+            {visibleUnmatchedCount < unmatchedIndices.length && (
+              <div className="py-3 text-center bg-gray-50 border-t">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setVisibleUnmatchedCount((prev) => prev + BATCH_SIZE)
+                  }
+                >
+                  Hiển thị thêm ({unmatchedIndices.length - visibleUnmatchedCount}{" "}
+                  câu còn lại)
+                </Button>
+              </div>
+            )}
+          </div>
         ) : (
-          <p className="text-center p-4 bg-gray-50 border border-gray-200 rounded-md">
+          <p className="text-center p-4 bg-gray-50 border border-gray-200 rounded-md text-gray-600">
             Tất cả các câu hỏi đều đã khớp với đề cương.
           </p>
         )}
       </div>
-
-      {/* CSS cho animation loading */}
-      <style jsx global>{`
-        @keyframes spinner {
-          0% {
-            transform: rotate(0deg);
-          }
-          100% {
-            transform: rotate(360deg);
-          }
-        }
-        .loader {
-          animation: spinner 1s linear infinite;
-          border-top-color: #3498db;
-        }
-      `}</style>
     </div>
   );
 };

@@ -37,6 +37,10 @@ interface OrderTableProps {
   selectedOrder: Order | null;
   detailLoading: boolean;
   onUserClick: (userId: string) => Promise<void>;
+  onCustomerUpdated?: (
+    customerId: string,
+    updated: { name: string; email: string }
+  ) => void;
 }
 
 export function OrderTable({
@@ -48,6 +52,7 @@ export function OrderTable({
   selectedOrder,
   detailLoading,
   onUserClick,
+  onCustomerUpdated,
 }: OrderTableProps) {
   const router = useRouter();
 
@@ -214,6 +219,7 @@ export function OrderTable({
                               <OrderInfo
                                 order={selectedOrder}
                                 updateOrderStatus={updateOrderStatus}
+                                onCustomerUpdated={onCustomerUpdated}
                               />
                             )
                           )}

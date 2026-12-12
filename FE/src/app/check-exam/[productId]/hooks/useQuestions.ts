@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react";
-import { API_BASE_URL } from "@/contants/api";
 import { fetchApi } from "@/lib/api";
 
 export interface Question {
@@ -8,6 +7,7 @@ export interface Question {
   answers: Array<{
     text: string;
     isCorrect: boolean;
+    order?: number;
   }>;
   examName?: string;
 }
@@ -16,7 +16,10 @@ export interface QuestionData {
   question: string;
   options: Record<string, string>;
   correct_answer: string | null;
+  examName?: string;
 }
+
+const ANSWER_KEYS = ["A", "B", "C", "D", "E", "F"];
 
 export const useQuestions = (productId: string) => {
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -29,8 +32,7 @@ export const useQuestions = (productId: string) => {
     try {
       setLoading(true);
       setError(null);
-      const response = await fetchApi(`/products/${productId}/exams`
-      );
+      const response = await fetchApi(`/products/${productId}/exams?limit=0`);
 
       if (!response.ok) {
         throw new Error(
@@ -51,8 +53,7 @@ export const useQuestions = (productId: string) => {
       const allQuestions: Question[] = [];
       for (const exam of examList) {
         try {
-          const questionResponse = await fetchApi(`/exams/${exam._id}/questions`
-          );
+          const questionResponse = await fetchApi(`/exams/${exam._id}/questions`);
           if (questionResponse.ok) {
             const questionData = await questionResponse.json();
             const examQuestions = (questionData.data.data || []).map(
@@ -63,30 +64,47 @@ export const useQuestions = (productId: string) => {
             );
             allQuestions.push(...examQuestions);
           }
-        } catch (error) {
-          console.error(`Lỗi khi tải câu hỏi cho đề thi ${exam.name}:`, error);
+        } catch (err) {
+          console.error(`Lỗi khi tải câu hỏi cho đề thi ${exam.name}:`, err);
         }
       }
 
       setQuestions(allQuestions);
 
       // Chuyển đổi định dạng câu hỏi để sử dụng trong so sánh
-      const apiData = allQuestions.map((item) => ({
-        question: item.text.replace(/^\d+\.\s*/, "").trim(),
-        options: item.answers.reduce((acc: Record<string, string>, ans) => {
-          const letter = ans.text.charAt(0);
-          acc[letter] = ans.text.substring(1).trim();
-          return acc;
-        }, {}),
-        correct_answer:
-          item.answers.find((a) => a.isCorrect)?.text.charAt(0) || null,
-      }));
+      const apiData: QuestionData[] = allQuestions.map((item) => {
+        const sortedAnswers = [...(item.answers || [])].sort(
+          (a, b) => (a.order ?? 0) - (b.order ?? 0)
+        );
+        const options: Record<string, string> = {};
+        let correctAnswer: string | null = null;
+
+        sortedAnswers.forEach((ans, idx) => {
+          const letter = ANSWER_KEYS[idx] || String(idx + 1);
+          const cleanText = String(ans.text || "")
+            .trim()
+            .replace(/^[A-F]\s*[.):]\s*/i, "");
+          options[letter] = cleanText;
+          if (ans.isCorrect && correctAnswer === null) {
+            correctAnswer = letter;
+          }
+        });
+
+        return {
+          question: item.text
+            .replace(/^(câu\s*(hỏi)?\s*\d+\s*[:.)\-]\s*|\d+\.\s*)/i, "")
+            .trim(),
+          options,
+          correct_answer: correctAnswer,
+          examName: item.examName,
+        };
+      });
 
       setApiJsonData(apiData);
-    } catch (error) {
-      console.error("Lỗi khi tải câu hỏi:", error);
+    } catch (err) {
+      console.error("Lỗi khi tải câu hỏi:", err);
       setError(
-        error instanceof Error ? error.message : "Có lỗi xảy ra khi tải câu hỏi"
+        err instanceof Error ? err.message : "Có lỗi xảy ra khi tải câu hỏi"
       );
     } finally {
       setLoading(false);

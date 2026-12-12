@@ -40,7 +40,6 @@ import { API_BASE_URL } from "@/contants/api";
 import { fetchApi } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import UserSessionModal from "./UserSessionModal";
 import UserCoursesModal from "./UserCoursesModal";
@@ -596,14 +595,14 @@ export function UserTable({
         open={showExamHistoryModal}
         onOpenChange={setShowExamHistoryModal}
       >
-        <DialogContent className="w-[94vw] sm:max-w-4xl max-h-[88vh] flex flex-col p-4 sm:p-6">
-          <DialogHeader className="pr-6">
+        <DialogContent className="w-[94vw] sm:max-w-4xl max-h-[88vh] flex flex-col overflow-hidden p-4 sm:p-6">
+          <DialogHeader className="pr-6 shrink-0">
             <DialogTitle className="flex items-center gap-2 text-base sm:text-lg text-left">
               <FileText className="h-5 w-5 shrink-0" />
               <span className="truncate">Lịch sử thi - {selectedUserForHistory?.name}</span>
             </DialogTitle>
           </DialogHeader>
-          <ScrollArea className="max-h-[68vh] sm:max-h-[500px] w-full">
+          <div className="flex-1 min-h-0 overflow-y-auto w-full pr-1">
             {examHistoryLoading ? (
               <div className="flex items-center justify-center py-8">
                 <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-primary"></div>
@@ -682,7 +681,7 @@ export function UserTable({
                 ))}
               </div>
             )}
-          </ScrollArea>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -691,14 +690,14 @@ export function UserTable({
         open={showPracticeHistoryModal}
         onOpenChange={setShowPracticeHistoryModal}
       >
-        <DialogContent className="w-[94vw] sm:max-w-4xl max-h-[88vh] flex flex-col p-4 sm:p-6">
-          <DialogHeader className="pr-6">
+        <DialogContent className="w-[94vw] sm:max-w-4xl max-h-[88vh] flex flex-col overflow-hidden p-4 sm:p-6">
+          <DialogHeader className="pr-6 shrink-0">
             <DialogTitle className="flex items-center gap-2 text-base sm:text-lg text-left">
               <BookOpen className="h-5 w-5 shrink-0" />
               <span className="truncate">Lịch sử thi thử - {selectedUserForPracticeHistory?.name}</span>
             </DialogTitle>
           </DialogHeader>
-          <ScrollArea className="max-h-[68vh] sm:max-h-[500px] w-full">
+          <div className="flex-1 min-h-0 overflow-y-auto w-full pr-1">
             {practiceHistoryLoading ? (
               <div className="flex items-center justify-center py-8">
                 <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-primary"></div>
@@ -790,7 +789,7 @@ export function UserTable({
                 ))}
               </div>
             )}
-          </ScrollArea>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

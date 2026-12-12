@@ -27,7 +27,7 @@ Mở Terminal (PowerShell) tại thư mục gốc của dự án (`EDIT_1_8`) v�
 
 ### 🔹 Trường hợp 2: Chỉ sửa giao diện -> Chỉ Build & Push mỗi Frontend (FE)
 ```powershell
-.\build-docker.ps1 -fe v26 -onlyFE
+.\build-docker.ps1 -fe v28 -onlyFE
 ```
 
 ### 🔹 Trường hợp 3: Chỉ sửa API/Database -> Chỉ Build & Push mỗi Backend (BE)

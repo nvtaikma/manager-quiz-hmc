@@ -155,15 +155,15 @@ export default function UserActivityModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="w-[94vw] sm:max-w-2xl max-h-[88vh] flex flex-col p-4 sm:p-6">
-        <DialogHeader className="pr-6">
+      <DialogContent className="w-[94vw] sm:max-w-2xl max-h-[88vh] flex flex-col overflow-hidden p-4 sm:p-6">
+        <DialogHeader className="pr-6 shrink-0">
           <DialogTitle className="flex items-center gap-2 text-sm sm:text-base text-left leading-snug">
             <Activity className="h-5 w-5 text-blue-500 shrink-0" />
             <span className="truncate">Lịch sử hoạt động — {userName}</span>
           </DialogTitle>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto pr-1">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           {loading ? (
             <div className="flex justify-center items-center py-12">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500" />

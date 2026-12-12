@@ -239,7 +239,15 @@ function OrdersContent(): ReactNode {
       if (!response.ok) throw new Error("Không thể tải thông tin đơn hàng");
 
       const data = await response.json();
-      setSelectedOrder(data.data[0]);
+      const detail = data.data[0];
+      const existingOrder = orders.find((o) => o._id === orderId);
+      if (detail && existingOrder?.customer?._id && !detail.customer?._id) {
+        detail.customer = {
+          ...detail.customer,
+          _id: existingOrder.customer._id,
+        };
+      }
+      setSelectedOrder(detail);
     } catch (error) {
       console.error("Lỗi khi tải thông tin đơn hàng:", error);
       setError("Không thể tải thông tin đơn hàng. Vui lòng thử lại.");
@@ -247,6 +255,39 @@ function OrdersContent(): ReactNode {
       setDetailLoading(false);
     }
   };
+
+  const handleCustomerUpdated = useCallback(
+    (customerId: string, updated: { name: string; email: string }) => {
+      setOrders((prevOrders) =>
+        prevOrders.map((order) =>
+          order.customer?._id === customerId
+            ? {
+                ...order,
+                customer: {
+                  ...order.customer,
+                  name: updated.name,
+                  email: updated.email,
+                },
+              }
+            : order
+        )
+      );
+
+      setSelectedOrder((prev) =>
+        prev && prev.customer?._id === customerId
+          ? {
+              ...prev,
+              customer: {
+                ...prev.customer,
+                name: updated.name,
+                email: updated.email,
+              },
+            }
+          : prev
+      );
+    },
+    []
+  );
 
   const handleSort = (key: keyof Order) => {
     setSortConfig((prev) => ({
@@ -494,6 +535,7 @@ function OrdersContent(): ReactNode {
           selectedOrder={selectedOrder}
           detailLoading={detailLoading}
           onUserClick={filterOrdersByUser}
+          onCustomerUpdated={handleCustomerUpdated}
         />
       </Suspense>
 

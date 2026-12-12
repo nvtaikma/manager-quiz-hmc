@@ -1,15 +1,22 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { QuestionData } from "./useQuestions";
-import { ComparisonResults } from "./useComparison";
+import {
+  AnswerMatchKind,
+  ComparisonResults,
+  compareQuestionOptions,
+} from "./useComparison";
+
+export interface DuplicateEntry {
+  index: number;
+  question: QuestionData;
+  similarityScore: number;
+  answerMatch: AnswerMatchKind;
+}
 
 export interface DuplicateGroup {
   originalIndex: number;
   originalQuestion: QuestionData;
-  duplicates: Array<{
-    index: number;
-    question: QuestionData;
-    similarityScore: number;
-  }>;
+  duplicates: DuplicateEntry[];
 }
 
 export interface DeduplicationState {
@@ -22,179 +29,241 @@ export interface DeduplicationState {
 }
 
 export const useDeduplication = (
-  calculateOptimizedSimilarity: (str1: string, str2: string) => number
+  calculateOptimizedSimilarity: (str1: string, str2: string) => number,
 ) => {
-  const [deduplicationState, setDeduplicationState] =
-    useState<DeduplicationState>({
-      originalUnmatchedCount: 0,
-      duplicatesCount: 0,
-      finalCount: 0,
-      deduplicated: [],
-      isProcessing: false,
-      duplicateGroups: [],
-    });
+  const [duplicateThreshold, setDuplicateThreshold] = useState<number>(85);
+  const [unmatchedPool, setUnmatchedPool] = useState<QuestionData[]>([]);
+  const [duplicateGroups, setDuplicateGroups] = useState<DuplicateGroup[]>([]);
+  const [removedIndices, setRemovedIndices] = useState<Set<number>>(new Set());
+  const [isProcessing, setIsProcessing] = useState(false);
 
-  // Thêm trạng thái hiển thị trùng lặp
-  const [expandedGroups, setExpandedGroups] = useState<Record<number, boolean>>(
-    {}
+  const buildGroups = useCallback(
+    (questions: QuestionData[], threshold: number) => {
+      const processed = new Set<number>();
+      const groups: DuplicateGroup[] = [];
+      const initialRemoved = new Set<number>();
+
+      for (let i = 0; i < questions.length; i++) {
+        if (processed.has(i)) continue;
+        processed.add(i);
+
+        const group: DuplicateGroup = {
+          originalIndex: i,
+          originalQuestion: questions[i],
+          duplicates: [],
+        };
+
+        for (let j = i + 1; j < questions.length; j++) {
+          if (processed.has(j)) continue;
+
+          const similarity = calculateOptimizedSimilarity(
+            questions[i].question,
+            questions[j].question,
+          );
+
+          if (similarity >= threshold) {
+            processed.add(j);
+            const roundedSim = parseFloat(similarity.toFixed(1));
+            const answerMatch = compareQuestionOptions(
+              questions[i],
+              questions[j],
+            );
+
+            group.duplicates.push({
+              index: j,
+              question: questions[j],
+              similarityScore: roundedSim,
+              answerMatch,
+            });
+
+            // Chỉ tự động tích các câu trùng y hệt >= 98%; còn lại để người dùng đối chiếu đáp án và tích thủ công
+            if (roundedSim >= 98 && answerMatch === "exact") {
+              initialRemoved.add(j);
+            }
+          }
+        }
+
+        if (group.duplicates.length > 0) {
+          groups.push(group);
+        }
+      }
+
+      return { groups, initialRemoved };
+    },
+    [calculateOptimizedSimilarity],
   );
-  const [showAllDetails, setShowAllDetails] = useState(false);
 
-  // Hàm xử lý toggle hiển thị nhóm trùng lặp
-  const toggleGroupExpand = useCallback((groupIndex: number) => {
-    setExpandedGroups((prev) => ({
-      ...prev,
-      [groupIndex]: !prev[groupIndex],
-    }));
-  }, []);
-
-  // Hàm xử lý toggle hiển thị tất cả nhóm
-  const toggleAllGroups = useCallback(() => {
-    const newValue = !showAllDetails;
-    setShowAllDetails(newValue);
-
-    // Nếu hiển thị tất cả, mở rộng tất cả các nhóm
-    // Nếu thu gọn tất cả, đóng tất cả các nhóm
-    const newExpandedGroups: Record<number, boolean> = {};
-    deduplicationState.duplicateGroups.forEach((_, idx) => {
-      newExpandedGroups[idx] = newValue;
-    });
-    setExpandedGroups(newExpandedGroups);
-  }, [showAllDetails, deduplicationState.duplicateGroups]);
-
-  // Xử lý phát hiện và loại bỏ trùng lặp trong các câu hỏi chưa khớp
+  // Phát hiện trùng lặp trong danh sách câu hỏi chưa khớp
   const deduplicateUnmatchedQuestions = useCallback(
-    (comparisonResults: ComparisonResults, pdfJsonData: QuestionData[]) => {
-      console.time("deduplicateUnmatchedQuestions");
-      setDeduplicationState((prev) => ({ ...prev, isProcessing: true }));
-
+    (
+      comparisonResults: ComparisonResults,
+      pdfJsonData: QuestionData[],
+      thresholdOverride?: number,
+    ) => {
+      setIsProcessing(true);
       try {
-        const unmatchedQuestions = comparisonResults.unmatchedPdfIndices.map(
-          (index) => pdfJsonData[index]
-        );
+        const unmatchedQuestions = comparisonResults.unmatchedPdfIndices
+          .map((index) => pdfJsonData[index])
+          .filter(Boolean);
 
-        const originalCount = unmatchedQuestions.length;
-        if (originalCount === 0) {
-          setDeduplicationState({
-            originalUnmatchedCount: 0,
-            duplicatesCount: 0,
-            finalCount: 0,
-            deduplicated: [],
-            isProcessing: false,
-            duplicateGroups: [],
-          });
+        setUnmatchedPool(unmatchedQuestions);
+
+        if (unmatchedQuestions.length === 0) {
+          setDuplicateGroups([]);
+          setRemovedIndices(new Set());
           return { deduplicated: [], duplicatesCount: 0 };
         }
 
-        console.log(
-          `Bắt đầu phát hiện trùng lặp trên ${originalCount} câu hỏi chưa khớp`
+        const threshold = thresholdOverride ?? duplicateThreshold;
+        const { groups, initialRemoved } = buildGroups(
+          unmatchedQuestions,
+          threshold,
         );
 
-        // Ngưỡng tương đồng cho trùng lặp (cao hơn ngưỡng so sánh thông thường)
-        const duplicateThreshold = 90; // 90% similarity threshold for duplicates
+        setDuplicateGroups(groups);
+        setRemovedIndices(initialRemoved);
 
-        // Theo dõi các câu hỏi đã được kiểm tra
-        const processed = new Set<number>();
-        const unique: QuestionData[] = [];
-        const duplicateGroups: DuplicateGroup[] = [];
-
-        // Thuật toán phát hiện trùng lặp
-        for (let i = 0; i < unmatchedQuestions.length; i++) {
-          if (processed.has(i)) continue;
-
-          processed.add(i);
-          unique.push(unmatchedQuestions[i]);
-
-          // Tạo nhóm câu hỏi trùng lặp mới
-          const duplicateGroup: DuplicateGroup = {
-            originalIndex: i,
-            originalQuestion: unmatchedQuestions[i],
-            duplicates: [],
-          };
-
-          // So sánh với tất cả các câu hỏi còn lại
-          for (let j = i + 1; j < unmatchedQuestions.length; j++) {
-            if (processed.has(j)) continue;
-
-            const similarity = calculateOptimizedSimilarity(
-              unmatchedQuestions[i].question,
-              unmatchedQuestions[j].question
-            );
-
-            if (similarity >= duplicateThreshold) {
-              processed.add(j);
-
-              // Lưu thông tin về câu hỏi trùng lặp
-              duplicateGroup.duplicates.push({
-                index: j,
-                question: unmatchedQuestions[j],
-                similarityScore: parseFloat(similarity.toFixed(2)),
-              });
-
-              console.log(
-                `Phát hiện trùng lặp: Câu hỏi ${i} và ${j} (${similarity.toFixed(
-                  2
-                )}%)`
-              );
-            }
-          }
-
-          // Nếu có câu hỏi trùng lặp, thêm nhóm này vào danh sách các nhóm
-          if (duplicateGroup.duplicates.length > 0) {
-            duplicateGroups.push(duplicateGroup);
-          }
-        }
-
-        const duplicatesCount = duplicateGroups.reduce(
-          (sum, group) => sum + group.duplicates.length,
-          0
+        const deduplicated = unmatchedQuestions.filter(
+          (_, idx) => !initialRemoved.has(idx),
         );
-
-        console.log(
-          `Đã tìm thấy ${duplicatesCount} câu hỏi trùng lặp trong ${duplicateGroups.length} nhóm`
-        );
-        console.log(
-          `Còn lại ${unique.length} câu hỏi sau khi loại bỏ trùng lặp`
-        );
-
-        // Cập nhật state
-        const newDeduplicationState = {
-          originalUnmatchedCount: originalCount,
-          duplicatesCount,
-          finalCount: unique.length,
-          deduplicated: unique,
-          isProcessing: false,
-          duplicateGroups,
-        };
-
-        setDeduplicationState(newDeduplicationState);
-        console.timeEnd("deduplicateUnmatchedQuestions");
 
         return {
-          deduplicated: unique,
-          duplicatesCount,
-          deduplicationState: newDeduplicationState,
+          deduplicated,
+          duplicatesCount: initialRemoved.size,
         };
       } catch (error) {
         console.error("Lỗi khi loại bỏ trùng lặp:", error);
-        setDeduplicationState((prev) => ({ ...prev, isProcessing: false }));
         return {
           deduplicated: [],
           duplicatesCount: 0,
-          deduplicationState: null,
         };
+      } finally {
+        setIsProcessing(false);
       }
     },
-    [calculateOptimizedSimilarity]
+    [buildGroups, duplicateThreshold],
   );
+
+  const rerunDeduplication = useCallback(
+    (thresholdOverride?: number) => {
+      if (unmatchedPool.length === 0) return;
+      const threshold = thresholdOverride ?? duplicateThreshold;
+      setIsProcessing(true);
+      try {
+        const { groups, initialRemoved } = buildGroups(unmatchedPool, threshold);
+        setDuplicateGroups(groups);
+        setRemovedIndices(initialRemoved);
+      } finally {
+        setIsProcessing(false);
+      }
+    },
+    [buildGroups, duplicateThreshold, unmatchedPool],
+  );
+
+  const toggleRemoveIndex = useCallback((unmatchedIndex: number) => {
+    setRemovedIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(unmatchedIndex)) {
+        next.delete(unmatchedIndex);
+      } else {
+        next.add(unmatchedIndex);
+      }
+      return next;
+    });
+  }, []);
+
+  const selectAllExactDuplicates = useCallback(() => {
+    setRemovedIndices((prev) => {
+      const next = new Set(prev);
+      duplicateGroups.forEach((group) => {
+        group.duplicates.forEach((dup) => {
+          if (dup.answerMatch === "exact") {
+            next.add(dup.index);
+          }
+        });
+      });
+      return next;
+    });
+  }, [duplicateGroups]);
+
+  const clearAllRemoved = useCallback(() => {
+    setRemovedIndices(new Set());
+  }, []);
+
+  const swapGroupPrimary = useCallback(
+    (groupIndex: number, newPrimaryUnmatchedIndex: number) => {
+      setDuplicateGroups((prev) =>
+        prev.map((group, idx) => {
+          if (idx !== groupIndex) return group;
+
+          const newPrimary = unmatchedPool[newPrimaryUnmatchedIndex];
+          if (!newPrimary) return group;
+
+          const allMembers: { index: number; question: QuestionData }[] = [
+            { index: group.originalIndex, question: group.originalQuestion },
+            ...group.duplicates.map((d) => ({
+              index: d.index,
+              question: d.question,
+            })),
+          ];
+
+          const nextDuplicates: DuplicateEntry[] = allMembers
+            .filter((m) => m.index !== newPrimaryUnmatchedIndex)
+            .map((m) => ({
+              index: m.index,
+              question: m.question,
+              similarityScore: parseFloat(
+                calculateOptimizedSimilarity(
+                  newPrimary.question,
+                  m.question.question,
+                ).toFixed(1),
+              ),
+              answerMatch: compareQuestionOptions(newPrimary, m.question),
+            }));
+
+          return {
+            originalIndex: newPrimaryUnmatchedIndex,
+            originalQuestion: newPrimary,
+            duplicates: nextDuplicates,
+          };
+        }),
+      );
+
+      // Đảm bảo câu vừa chọn làm gốc không nằm trong tập bị loại bỏ
+      setRemovedIndices((prev) => {
+        if (!prev.has(newPrimaryUnmatchedIndex)) return prev;
+        const next = new Set(prev);
+        next.delete(newPrimaryUnmatchedIndex);
+        return next;
+      });
+    },
+    [calculateOptimizedSimilarity, unmatchedPool],
+  );
+
+  const deduplicationState = useMemo<DeduplicationState>(() => {
+    const deduplicated = unmatchedPool.filter(
+      (_, idx) => !removedIndices.has(idx),
+    );
+    return {
+      originalUnmatchedCount: unmatchedPool.length,
+      duplicatesCount: removedIndices.size,
+      finalCount: deduplicated.length,
+      deduplicated,
+      isProcessing,
+      duplicateGroups,
+    };
+  }, [unmatchedPool, removedIndices, isProcessing, duplicateGroups]);
 
   return {
     deduplicationState,
-    setDeduplicationState,
-    expandedGroups,
-    showAllDetails,
-    toggleGroupExpand,
-    toggleAllGroups,
+    duplicateThreshold,
+    setDuplicateThreshold,
+    removedIndices,
+    toggleRemoveIndex,
+    selectAllExactDuplicates,
+    clearAllRemoved,
+    swapGroupPrimary,
+    rerunDeduplication,
     deduplicateUnmatchedQuestions,
   };
 };

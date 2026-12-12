@@ -63,18 +63,24 @@ export function CheckExamClient({ productId }: { productId: string }) {
   } = useExportFunctions();
 
   const {
+    similarityThreshold,
+    setSimilarityThreshold,
     comparisonResults,
-    setComparisonResults,
     calculateOptimizedSimilarity,
     compareResults,
+    markPdfIndexAsUnmatched,
   } = useComparison();
 
   const {
     deduplicationState,
-    expandedGroups,
-    showAllDetails,
-    toggleGroupExpand,
-    toggleAllGroups,
+    duplicateThreshold,
+    setDuplicateThreshold,
+    removedIndices,
+    toggleRemoveIndex,
+    selectAllExactDuplicates,
+    clearAllRemoved,
+    swapGroupPrimary,
+    rerunDeduplication,
     deduplicateUnmatchedQuestions,
   } = useDeduplication(calculateOptimizedSimilarity);
 
@@ -173,21 +179,6 @@ export function CheckExamClient({ productId }: { productId: string }) {
     setIsLoading,
     extractedQuestions,
   ]);
-
-  // Callback để nhận kết quả so sánh từ ComparisonView
-  const handleComparisonComplete = useCallback(
-    (results: {
-      matches: Map<number, number>;
-      unmatchedPdfIndices: number[];
-      matchedCount: number;
-      unmatchedPdfCount: number;
-      percentage: number;
-      usedApiIndices: Set<number>;
-    }) => {
-      setComparisonResults(results);
-    },
-    [setComparisonResults],
-  );
 
   // Xử lý chuyển sang bước loại bỏ trùng lặp
   const handleProceedToDeduplication = useCallback(() => {
@@ -340,7 +331,8 @@ export function CheckExamClient({ productId }: { productId: string }) {
       </div>
 
       {viewMode === "main" ? (
-        <div className="w-full max-w-4xl mx-auto bg-white rounded-2xl shadow-lg p-6 md:p-8">
+        <div className="w-full max-w-[1340px] mx-auto flex flex-col xl:flex-row xl:items-start xl:justify-center gap-5">
+          <div className="w-full max-w-4xl flex-1 min-w-0 bg-white rounded-2xl shadow-lg p-6 md:p-8">
           <header className="text-center mb-6">
             <h1 className="text-3xl md:text-4xl font-bold text-gray-900 mb-6">
               Trình Trích Xuất Câu Hỏi từ PDF
@@ -456,8 +448,11 @@ export function CheckExamClient({ productId }: { productId: string }) {
                 />
               </div>
 
-              {/* Validation Panel - hiển thị câu hỏi lỗi ngay sau khi tách */}
-              <AnswerValidation questions={extractedQuestions} />
+              {/* Validation Banner - chỉ hiện khi 100% câu hỏi hợp lệ */}
+              <AnswerValidation
+                questions={extractedQuestions}
+                layout="banner"
+              />
 
               <div id="preview-section" className="mt-4">
                 <h2 className="text-2xl font-bold text-gray-800 border-b pb-2 mb-4">
@@ -493,6 +488,14 @@ export function CheckExamClient({ productId }: { productId: string }) {
               {statusMessage}
             </div>
           )}
+          </div>
+
+          {currentStep === 2 && (
+            <AnswerValidation
+              questions={extractedQuestions}
+              layout="sidebar"
+            />
+          )}
         </div>
       ) : (
         <div className="w-full max-w-7xl mx-auto bg-white rounded-2xl shadow-lg p-6 md:p-8">
@@ -526,11 +529,11 @@ export function CheckExamClient({ productId }: { productId: string }) {
               <ComparisonView
                 pdfJsonData={pdfJsonData}
                 apiJsonData={apiJsonData}
-                calculateOptimizedSimilarity={calculateOptimizedSimilarity}
+                similarityThreshold={similarityThreshold}
+                setSimilarityThreshold={setSimilarityThreshold}
+                comparisonResults={comparisonResults}
+                compareResults={compareResults}
                 isLoading={isLoading}
-                onGoBack={handleGoBack}
-                onProceedToDeduplication={handleProceedToDeduplication}
-                onComparisonComplete={handleComparisonComplete}
               />
 
               {comparisonResults && (
@@ -538,7 +541,9 @@ export function CheckExamClient({ productId }: { productId: string }) {
                   results={comparisonResults}
                   pdfJsonData={pdfJsonData}
                   apiJsonData={apiJsonData}
-                  onProceedToDeduplication={handleProceedToDeduplication}
+                  onMoveToUnmatched={(pdfIndex) =>
+                    markPdfIndexAsUnmatched(pdfIndex, pdfJsonData.length)
+                  }
                 />
               )}
 
@@ -575,10 +580,15 @@ export function CheckExamClient({ productId }: { productId: string }) {
 
               <DeduplicationResults
                 deduplicationState={deduplicationState}
-                expandedGroups={expandedGroups}
-                showAllDetails={showAllDetails}
-                toggleGroupExpand={toggleGroupExpand}
-                toggleAllGroups={toggleAllGroups}
+                productName={product?.name}
+                duplicateThreshold={duplicateThreshold}
+                onThresholdChange={setDuplicateThreshold}
+                onRerunDeduplication={rerunDeduplication}
+                removedIndices={removedIndices}
+                onToggleRemove={toggleRemoveIndex}
+                onSelectAllExact={selectAllExactDuplicates}
+                onClearAllRemoved={clearAllRemoved}
+                onSwapPrimary={swapGroupPrimary}
                 onExportDeduplicated={handleExportUnmatchedToWord}
                 onExportDetailedReport={handleExportDetailedReport}
               />
